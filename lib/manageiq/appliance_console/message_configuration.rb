@@ -141,7 +141,16 @@ module ManageIQ
       def remove_installed_files
         say(__method__.to_s.tr("_", " ").titleize)
 
-        installed_files.each { |f| FileUtils.rm_rf(f) }
+        installed_files.each do |f|
+          if File.symlink?(f)
+            # Remove the target of a symlink (e.g. messaging.yml) rather than the link itself,
+            # so that the link is preserved and later writes go through it to the target.
+            # A dangling symlink has nothing to remove and is left in place.
+            FileUtils.rm_rf(File.realpath(f)) if File.exist?(f)
+          else
+            FileUtils.rm_rf(f)
+          end
+        end
       end
 
       def valid_environment?

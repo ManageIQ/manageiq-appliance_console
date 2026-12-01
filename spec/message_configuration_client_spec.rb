@@ -328,6 +328,45 @@ describe ManageIQ::ApplianceConsole::MessageClientConfiguration do
     end
   end
 
+  describe "#remove_installed_files" do
+    it "removes the target of a symlinked messaging yaml and keeps the symlink" do
+      target = @tmp_miq_config_dir.join("messaging.yml")
+      File.write(target, "content")
+      File.symlink(target, subject.messaging_yaml_path)
+      allow(subject).to receive(:say)
+
+      subject.send(:remove_installed_files)
+
+      expect(target).not_to exist
+      expect(File.symlink?(subject.messaging_yaml_path)).to be true
+    end
+
+    it "keeps a dangling messaging yaml symlink whose target doesn't exist" do
+      target = @tmp_miq_config_dir.join("messaging.yml")
+      File.symlink(target, subject.messaging_yaml_path)
+      allow(subject).to receive(:say)
+
+      subject.send(:remove_installed_files)
+
+      expect(File.symlink?(subject.messaging_yaml_path)).to be true
+      expect(target).not_to exist
+    end
+
+    it "writes through the symlink to the target when reconfiguring" do
+      target = @tmp_miq_config_dir.join("messaging.yml")
+      File.write(target, "content")
+      File.symlink(target, subject.messaging_yaml_path)
+      File.write(subject.messaging_yaml_sample_path, "production:\n  host: x\n")
+      allow(subject).to receive(:say)
+
+      subject.send(:remove_installed_files)
+      subject.send(:configure_messaging_yaml)
+
+      expect(File.symlink?(subject.messaging_yaml_path)).to be true
+      expect(File.read(target)).to include("production")
+    end
+  end
+
   describe "#fetch_truststore_from_server" do
     before do
       expect(subject).to receive(:say).with("Fetch Truststore From Server")
