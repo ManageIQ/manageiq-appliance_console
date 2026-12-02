@@ -364,8 +364,11 @@ describe ManageIQ::ApplianceConsole::MessageServerConfiguration do
     let(:content) do
       <<~SERVER_PROPERTIES
 
-        listeners=SASL_SSL://:9093
+        listeners=SASL_SSL://:9093,CONTROLLER://localhost:9094
         advertised.listeners=SASL_SSL://#{subject.message_server_host}:9093
+        controller.quorum.bootstrap.servers=localhost:9094
+        inter.broker.listener.name=SASL_SSL
+        listener.security.protocol.map=CONTROLLER:PLAINTEXT,SASL_SSL:SASL_SSL
 
         ssl.endpoint.identification.algorithm=#{ident_algorithm}
         ssl.keystore.location=#{subject.keystore_path}
@@ -384,8 +387,6 @@ describe ManageIQ::ApplianceConsole::MessageServerConfiguration do
 
         sasl.enabled.mechanisms=PLAIN
         sasl.mechanism.inter.broker.protocol=PLAIN
-
-        security.inter.broker.protocol=SASL_SSL
       SERVER_PROPERTIES
     end
 
@@ -423,6 +424,30 @@ describe ManageIQ::ApplianceConsole::MessageServerConfiguration do
     end
   end
 
+  describe "#format_storage_directory" do
+    let(:cluster_id) { "K6kQWJ_xSn-n7uU7l2Qo2A" }
+    let(:storage_dir) { Pathname.new("#{@tmp_base_dir}/data") }
+
+    before do
+      expect(subject).to receive(:say).with("Format Storage Directory")
+      FileUtils.mkdir_p(storage_dir)
+      allow(subject).to receive(:storage_directory).and_return(storage_dir)
+    end
+
+    it "formats the storage directory with a generated cluster id" do
+      expect(AwesomeSpawn).to receive(:run!)
+        .with("/opt/kafka/bin/kafka-storage.sh", :params => ["random-uuid"])
+        .and_return(double(:output => "#{cluster_id}\n"))
+
+      expect(AwesomeSpawn).to receive(:run!)
+        .with("/opt/kafka/bin/kafka-storage.sh", :params => ["format", {"-t" => cluster_id, "-c" => subject.server_properties_path, "--standalone" => nil}])
+
+      expect(FileUtils).to receive(:chown_R).with("kafka", "kafka", storage_dir)
+
+      subject.send(:format_storage_directory)
+    end
+  end
+
   describe "#configured?" do
     it "returns true if the kafka service is running" do
       kafka = LinuxAdmin::Service.new("kafka")
@@ -432,27 +457,9 @@ describe ManageIQ::ApplianceConsole::MessageServerConfiguration do
       expect(described_class.configured?).to be_truthy
     end
 
-    it "returns true if the zookeeper service is running even if kafka is not" do
+    it "returns false if the kafka service is not running" do
       kafka = LinuxAdmin::Service.new("kafka")
       expect(kafka).to receive(:running?).and_return(false)
-
-      zookeeper = LinuxAdmin::Service.new("zookeeper")
-      expect(zookeeper).to receive(:running?).and_return(true)
-
-      expect(LinuxAdmin::Service).to receive(:new).with("zookeeper").and_return(zookeeper)
-      expect(LinuxAdmin::Service).to receive(:new).with("kafka").and_return(kafka)
-
-      expect(described_class.configured?).to be_truthy
-    end
-
-    it "returns false if neither the zookeeper service or the kafka service are running" do
-      kafka = LinuxAdmin::Service.new("kafka")
-      expect(kafka).to receive(:running?).and_return(false)
-
-      zookeeper = LinuxAdmin::Service.new("zookeeper")
-      expect(zookeeper).to receive(:running?).and_return(false)
-
-      expect(LinuxAdmin::Service).to receive(:new).with("zookeeper").and_return(zookeeper)
       expect(LinuxAdmin::Service).to receive(:new).with("kafka").and_return(kafka)
 
       expect(described_class.configured?).not_to be_truthy
