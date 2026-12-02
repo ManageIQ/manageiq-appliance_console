@@ -11,8 +11,9 @@ module ManageIQ
                   :ca_cert_srl_path, :ca_key_path, :cert_file_path, :cert_signed_path,
                   :keystore_files, :installed_files, :message_persistent_disk
 
+      DATA_DIRECTORY       = Pathname.new("/var/lib/kafka/data").freeze
       PERSISTENT_DIRECTORY = Pathname.new("/var/lib/kafka/persistent_data").freeze
-      PERSISTENT_NAME = "kafka_messages".freeze
+      PERSISTENT_NAME      = "kafka_messages".freeze
 
       def initialize(options = {})
         super(options)
@@ -43,6 +44,7 @@ module ManageIQ
           configure_firewall                # Open the firewall for message port 9093
           configure_keystore                # Populate the Java Keystore
           create_server_properties          # Update the /opt/message/config/server.properties
+          format_storage_directory          # Format the kafka storage directory
           configure_messaging_yaml          # Set up the local message client in case EVM is actually running on this, Message Server
           restart_services
         rescue AwesomeSpawn::CommandResultError => e
@@ -59,9 +61,6 @@ module ManageIQ
       end
 
       def restart_services
-        say("Starting zookeeper and configure it to start on reboots ...")
-        LinuxAdmin::Service.new("zookeeper").start.enable
-
         say("Starting kafka and configure it to start on reboots ...")
         LinuxAdmin::Service.new("kafka").start.enable
       end
@@ -103,8 +102,7 @@ module ManageIQ
       end
 
       def self.configured?
-        LinuxAdmin::Service.new("kafka").running? ||
-          LinuxAdmin::Service.new("zookeeper").running?
+        LinuxAdmin::Service.new("kafka").running?
       end
 
       private
@@ -266,8 +264,11 @@ module ManageIQ
 
         content = <<~SERVER_PROPERTIES
 
-          listeners=SASL_SSL://:#{message_server_port}
+          listeners=SASL_SSL://:#{message_server_port},CONTROLLER://localhost:9094
           advertised.listeners=SASL_SSL://#{message_server_host}:#{message_server_port}
+          controller.quorum.bootstrap.servers=localhost:9094
+          inter.broker.listener.name=SASL_SSL
+          listener.security.protocol.map=CONTROLLER:PLAINTEXT,SASL_SSL:SASL_SSL
 
           ssl.endpoint.identification.algorithm=#{ident_algorithm}
           ssl.keystore.location=#{keystore_path}
@@ -286,8 +287,6 @@ module ManageIQ
 
           sasl.enabled.mechanisms=PLAIN
           sasl.mechanism.inter.broker.protocol=PLAIN
-
-          security.inter.broker.protocol=SASL_SSL
         SERVER_PROPERTIES
 
         return if file_contains?(server_properties_path, content)
@@ -296,6 +295,21 @@ module ManageIQ
         File.write(server_properties_path, content, :mode => "a")
 
         activate_new_persistent_disk
+      end
+
+      def format_storage_directory
+        say(__method__.to_s.tr("_", " ").titleize)
+
+        cluster_id = AwesomeSpawn.run!("#{BIN_DIR}/kafka-storage.sh", :params => ["random-uuid"]).output.strip
+        AwesomeSpawn.run!("#{BIN_DIR}/kafka-storage.sh", :params => ["format", {"-t" => cluster_id, "-c" => server_properties_path, "--standalone" => nil}])
+        FileUtils.chown_R("kafka", "kafka", storage_directory) if File.exist?(storage_directory)
+      end
+
+      def storage_directory
+        return PERSISTENT_DIRECTORY if message_persistent_disk
+
+        log_dirs = File.read(server_properties_path)[/^log\.dirs=(.*)$/, 1] if File.exist?(server_properties_path)
+        log_dirs ? Pathname.new(log_dirs.strip) : DATA_DIRECTORY
       end
 
       def unconfigure_firewall
@@ -307,7 +321,6 @@ module ManageIQ
       def deactivate_services
         say(__method__.to_s.tr("_", " ").titleize)
 
-        LinuxAdmin::Service.new("zookeeper").stop
         LinuxAdmin::Service.new("kafka").stop
       end
 
