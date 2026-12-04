@@ -3,6 +3,8 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+
+## [13.0.1] - 2026-12-04
 ### Fixed
 - Preserve symlinked messaging.yml when removing installed messaging configuration files [[#360](https://github.com/ManageIQ/manageiq-appliance_console/pull/360)]
 
@@ -345,7 +347,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [1.0.0] - 2017-10-19
 
-[Unreleased]: https://github.com/ManageIQ/manageiq-appliance_console/compare/v13.0.0...HEAD
+[Unreleased]: https://github.com/ManageIQ/manageiq-appliance_console/compare/v13.0.1...HEAD
+[13.0.1]: https://github.com/ManageIQ/manageiq-appliance_console/compare/v13.0.0...v13.0.1
 [13.0.0]: https://github.com/ManageIQ/manageiq-appliance_console/compare/v12.0.1...v13.0.0
 [12.0.1]: https://github.com/ManageIQ/manageiq-appliance_console/compare/v12.0.0...v12.0.1
 [12.0.0]: https://github.com/ManageIQ/manageiq-appliance_console/compare/v11.1.0...v12.0.0
